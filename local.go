@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,13 +28,13 @@ func fillPlaceholders(dir, name string) error {
 			return err
 		}
 
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) //nolint:gosec // path is a fixed file in the repo we just cloned
 		if err != nil {
 			return err
 		}
 
 		updated := strings.Replace(string(data), r.old, r.new, 1)
-		if err := os.WriteFile(path, []byte(updated), info.Mode().Perm()); err != nil {
+		if err := os.WriteFile(path, []byte(updated), info.Mode().Perm()); err != nil { //nolint:gosec // same path as above
 			return err
 		}
 	}
@@ -58,7 +59,7 @@ func commitRepoName(dir string) error {
 }
 
 func git(dir string, args ...string) error {
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(context.Background(), "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // the command is always git, and its arguments come from our own code
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
