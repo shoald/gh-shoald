@@ -15,12 +15,13 @@ Usage:
   gh shoald <command> [flags]
 
 Commands:
-  new [--template=base|go] <name>   Create a repo from a template (default: base)
-  help                              Show this help
+  new [--template=base|go|web] <name>   Create a repo from a template (default: base)
+  help                              	Show this help
 
 Examples:
   gh shoald new repo-name
   gh shoald new --template=go repo-name
+  gh shoald new --template=web repo-name
 `
 
 func main() {
@@ -50,14 +51,18 @@ func run(args []string) error {
 func runNew(args []string) error {
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	template := fs.String("template", "base", "template to use: base or go")
+	template := fs.String("template", "base", "template to use: base, go, or web")
 
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *template != "base" && *template != "go" {
-		return fmt.Errorf("unknown template %q, use base or go", *template)
+
+	switch *template {
+	case "base", "go", "web":
+	default:
+		return fmt.Errorf("unknown template %q, use base, go, or web", *template)
 	}
+
 	names := fs.Args()
 	if len(names) != 1 {
 		return fmt.Errorf("new needs exactly one repo name, after any flags\n\n%s", usage)
