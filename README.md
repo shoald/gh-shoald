@@ -35,16 +35,21 @@ Run `gh shoald help` for all commands.
 
 - Go, at the version in `go.mod`
 - golangci-lint
+- make
 
 ### Run locally
 
 Build and link your local copy:
 
-    go build
+    make build
     gh extension remove shoald
     gh extension install .
 
-After this, `gh shoald` runs the binary in this folder. Run `go build` again after each change.
+After this, `gh shoald` runs the binary in this folder. Run `make build` again after each change.
+
+Before you push, run the same checks as CI:
+
+    make check
 
 ## Contributing
 
