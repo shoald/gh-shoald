@@ -15,6 +15,7 @@ func fillPlaceholders(dir, name string) error {
 	}{
 		{"README.md", "# repo-name\n", "# " + name + "\n"},
 		{"go.mod", "module github.com/" + org + "/repo-name\n", "module github.com/" + org + "/" + name + "\n"},
+		{"package.json", `"name": "repo-name"`, `"name": "` + name + `"`},
 	}
 
 	for _, r := range replacements {
