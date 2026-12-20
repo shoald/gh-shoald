@@ -12,6 +12,12 @@ type Catalog struct {
 	Skills    []Skill
 }
 
+type Selection struct {
+	Name     string
+	Category string
+	All      bool
+}
+
 func discoverSkills(entries []treeEntry) ([]Skill, error) {
 	trees := make(map[string]string)
 
@@ -89,4 +95,61 @@ func FetchCatalog(client *api.RESTClient) (*Catalog, error) {
 		CommitSHA: commit.SHA,
 		Skills:    skills,
 	}, nil
+}
+
+func (s Selection) Validate() error {
+	count := 0
+
+	if s.Name != "" {
+		count++
+	}
+
+	if s.Category != "" {
+		count++
+	}
+
+	if s.All {
+		count++
+	}
+
+	if count != 1 {
+		return fmt.Errorf(
+			"specify exactly one skill name, category, or all",
+		)
+	}
+
+	return nil
+}
+
+func (c *Catalog) Select(selection Selection) ([]Skill, error) {
+	if err := selection.Validate(); err != nil {
+		return nil, err
+	}
+
+	if selection.All {
+		return c.Skills, nil
+	}
+
+	var selected []Skill
+
+	for _, skill := range c.Skills {
+		switch {
+		case selection.Name != "" && skill.Name == selection.Name:
+			return []Skill{skill}, nil
+
+		case selection.Category != "" &&
+			skill.Category == selection.Category:
+			selected = append(selected, skill)
+		}
+	}
+
+	if len(selected) == 0 {
+		if selection.Name != "" {
+			return nil, fmt.Errorf("unknown skill %q", selection.Name)
+		}
+
+		return nil, fmt.Errorf("unknown category %q", selection.Category)
+	}
+
+	return selected, nil
 }
