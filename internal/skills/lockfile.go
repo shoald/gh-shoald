@@ -1,12 +1,14 @@
 package skills
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 const (
@@ -103,4 +105,58 @@ func saveLockFile(root *os.Root, lock *LockFile) error {
 	}
 
 	return nil
+}
+
+func (l *LockFile) Select(selection Selection) ([]Skill, error) {
+	if err := selection.Validate(); err != nil {
+		return nil, err
+	}
+
+	if selection.Name != "" {
+		locked, ok := l.Skills[selection.Name]
+		if !ok {
+			return nil, fmt.Errorf(
+				"skill %q is not installed",
+				selection.Name,
+			)
+		}
+
+		return []Skill{
+			{
+				Name:     selection.Name,
+				Category: locked.Category,
+				TreeSHA:  locked.TreeSHA,
+			},
+		}, nil
+	}
+
+	var selected []Skill
+
+	for name, locked := range l.Skills {
+		if !selection.All && locked.Category != selection.Category {
+			continue
+		}
+
+		selected = append(selected, Skill{
+			Name:     name,
+			Category: locked.Category,
+			TreeSHA:  locked.TreeSHA,
+		})
+	}
+
+	if len(selected) == 0 && selection.Category != "" {
+		return nil, fmt.Errorf(
+			"no installed skills in category %q",
+			selection.Category,
+		)
+	}
+
+	slices.SortFunc(selected, func(a, b Skill) int {
+		return cmp.Or(
+			cmp.Compare(a.Category, b.Category),
+			cmp.Compare(a.Name, b.Name),
+		)
+	})
+
+	return selected, nil
 }

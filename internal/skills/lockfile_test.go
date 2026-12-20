@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -195,5 +196,137 @@ func TestSaveLockFileFailure(t *testing.T) {
 		if strings.HasPrefix(entry.Name(), "skills.lock.json.tmp-") {
 			t.Errorf("temporary file was not removed: %s", entry.Name())
 		}
+	}
+}
+
+func TestLockFileSelect(t *testing.T) {
+	reviewCode := Skill{
+		Name:     "review-code",
+		Category: "git",
+		TreeSHA:  "aaa",
+	}
+
+	writeADR := Skill{
+		Name:     "write-adr",
+		Category: "docs",
+		TreeSHA:  "bbb",
+	}
+
+	createPR := Skill{
+		Name:     "create-pull-request",
+		Category: "git",
+		TreeSHA:  "ccc",
+	}
+
+	all := []Skill{reviewCode, writeADR, createPR}
+
+	tests := []struct {
+		name      string
+		installed []Skill
+		selection Selection
+		want      []Skill
+		wantErr   string
+	}{
+		{
+			name:      "select by name",
+			installed: all,
+			selection: Selection{Name: "review-code"},
+			want:      []Skill{reviewCode},
+		},
+		{
+			name:      "select category with one skill",
+			installed: all,
+			selection: Selection{Category: "docs"},
+			want:      []Skill{writeADR},
+		},
+		{
+			name:      "select category and sort by name",
+			installed: all,
+			selection: Selection{Category: "git"},
+			want:      []Skill{createPR, reviewCode},
+		},
+		{
+			name:      "select all and sort by category and name",
+			installed: all,
+			selection: Selection{All: true},
+			want:      []Skill{writeADR, createPR, reviewCode},
+		},
+		{
+			name:      "select all with a single installed skill",
+			installed: []Skill{reviewCode},
+			selection: Selection{All: true},
+			want:      []Skill{reviewCode},
+		},
+		{
+			name:      "skill is not installed",
+			installed: all,
+			selection: Selection{Name: "unknown"},
+			wantErr:   `skill "unknown" is not installed`,
+		},
+		{
+			name:      "category has no installed skills",
+			installed: all,
+			selection: Selection{Category: "unknown"},
+			wantErr:   `no installed skills in category "unknown"`,
+		},
+		{
+			name:      "empty selection",
+			installed: all,
+			wantErr:   "specify exactly one",
+		},
+		{
+			name:      "conflicting selection",
+			installed: all,
+			selection: Selection{
+				Name: "review-code",
+				All:  true,
+			},
+			wantErr: "specify exactly one",
+		},
+		{
+			name:      "select all from empty lock file",
+			selection: Selection{All: true},
+		},
+		{
+			name:      "select skill from empty lock file",
+			selection: Selection{Name: "review-code"},
+			wantErr:   `skill "review-code" is not installed`,
+		},
+		{
+			name:      "select category from empty lock file",
+			selection: Selection{Category: "git"},
+			wantErr:   `no installed skills in category "git"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lock := newLockFile()
+
+			for _, skill := range tt.installed {
+				lock.Skills[skill.Name] = LockedSkill{
+					Category: skill.Category,
+					TreeSHA:  skill.TreeSHA,
+					Checksum: "checksum-" + skill.Name,
+				}
+			}
+
+			got, err := lock.Select(tt.selection)
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("got error %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
