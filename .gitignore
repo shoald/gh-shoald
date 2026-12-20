@@ -15,3 +15,9 @@ Thumbs.db
 # Binaries
 /gh-shoald
 /gh-shoald.exe
+
+# Shoald skill management
+/.shoald-skills-*/
+/.shoald/skills.lock.json.tmp-*
+/.agents/skills/.shoald-backup-*/
+/.claude/skills/.shoald-backup-*/
