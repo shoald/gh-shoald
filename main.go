@@ -16,12 +16,14 @@ Usage:
 
 Commands:
   new [--template=base|go|web] <name>   Create a repo from a template (default: base)
-  help                              	Show this help
+	skills <command>											Manage Shoald agent skills
+  help																	Show this help
 
 Examples:
   gh shoald new repo-name
   gh shoald new --template=go repo-name
   gh shoald new --template=web repo-name
+	gh shoald skills list
 `
 
 func main() {
@@ -40,6 +42,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "new":
 		return runNew(args[1:])
+	case "skills":
+		return runSkills(args[1:])
 	case "help", "h", "-h", "--help":
 		fmt.Print(usage)
 		return nil

@@ -1,0 +1,114 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"text/tabwriter"
+
+	"github.com/cli/go-gh/v2/pkg/api"
+
+	"github.com/shoald/gh-shoald/internal/skills"
+)
+
+const skillsUsage = `Manage Shoald agent skills.
+
+Usage:
+  gh shoald skills <command>
+
+Commands:
+  list    List available skills and their installation status
+  help    Show this help
+
+Examples:
+  gh shoald skills list
+`
+
+func runSkills(args []string) error {
+	if len(args) == 0 {
+		fmt.Print(skillsUsage)
+		return nil
+	}
+
+	switch args[0] {
+	case "list":
+		return runSkillsList(args[1:])
+	case "help", "h", "-h", "--help":
+		fmt.Print(skillsUsage)
+		return nil
+	default:
+		return fmt.Errorf(
+			"unknown skills command %q\n\n%s",
+			args[0],
+			skillsUsage,
+		)
+	}
+}
+
+func runSkillsList(args []string) error {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Print(skillsUsage)
+		return nil
+	}
+
+	if len(args) != 0 {
+		return fmt.Errorf("skills list does not accept arguments")
+	}
+
+	root, err := openRepoRoot()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	client, err := api.DefaultRESTClient()
+	if err != nil {
+		return err
+	}
+
+	catalog, err := skills.FetchCatalog(client)
+	if err != nil {
+		return fmt.Errorf("fetching skill catalog: %w", err)
+	}
+
+	entries, err := skills.List(root, catalog)
+	if err != nil {
+		return fmt.Errorf("listing skills: %w", err)
+	}
+
+	return printSkills(os.Stdout, entries)
+}
+
+func printSkills(out io.Writer, entries []skills.ListEntry) error {
+	if len(entries) == 0 {
+		_, err := fmt.Fprintln(out, "No skills found.")
+		return err
+	}
+
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+
+	fmt.Fprintln(w, "CATEGORY\tSKILL\t.AGENTS\t.CLAUDE\tUPDATE")
+
+	for _, entry := range entries {
+		update := "-"
+
+		switch {
+		case !entry.InCatalog:
+			update = "removed upstream"
+		case entry.State.UpdateAvailable:
+			update = "available"
+		}
+
+		fmt.Fprintf(
+			w,
+			"%s\t%s\t%s\t%s\t%s\n",
+			entry.Skill.Category,
+			entry.Skill.Name,
+			entry.State.Agents,
+			entry.State.Claude,
+			update,
+		)
+	}
+
+	return w.Flush()
+}
