@@ -279,10 +279,12 @@ func Remove(
 	ctx context.Context,
 	root *os.Root,
 	selection Selection,
-) ([]RemoveResult, error) {
-	if err := ctx.Err(); err != nil {
+) (_ []RemoveResult, err error) {
+	guard, err := lockRepository(ctx, root)
+	if err != nil {
 		return nil, err
 	}
+	defer releaseRepository(guard, &err)
 
 	lock, err := loadLockFile(root)
 	if err != nil {

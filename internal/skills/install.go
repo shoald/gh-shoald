@@ -246,11 +246,17 @@ func Install(
 	client *api.RESTClient,
 	catalog *Catalog,
 	selection Selection,
-) ([]InstallResult, error) {
+) (_ []InstallResult, err error) {
 	selected, err := catalog.Select(selection)
 	if err != nil {
 		return nil, err
 	}
+
+	guard, err := lockRepository(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseRepository(guard, &err)
 
 	lock, err := loadLockFile(root)
 	if err != nil {

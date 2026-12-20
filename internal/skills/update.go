@@ -258,7 +258,13 @@ func Update(
 	client *api.RESTClient,
 	catalog *Catalog,
 	selection Selection,
-) ([]UpdateResult, error) {
+) (_ []UpdateResult, err error) {
+	guard, err := lockRepository(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseRepository(guard, &err)
+
 	lock, err := loadLockFile(root)
 	if err != nil {
 		return nil, err
