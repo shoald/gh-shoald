@@ -1,7 +1,12 @@
 package skills
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -527,6 +532,821 @@ func TestSkillsToUpdate(t *testing.T) {
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
+		})
+	}
+}
+
+func TestPrepareUpdateLock(t *testing.T) {
+	reviewCode := Skill{
+		Name:     "review-code",
+		Category: "git",
+		TreeSHA:  "bbb",
+	}
+
+	writeADR := Skill{
+		Name:     "write-adr",
+		Category: "docs",
+		TreeSHA:  "ddd",
+	}
+
+	movedReviewCode := Skill{
+		Name:     "review-code",
+		Category: "development",
+		TreeSHA:  "eee",
+	}
+
+	unknown := Skill{
+		Name:     "unknown",
+		Category: "git",
+		TreeSHA:  "fff",
+	}
+
+	tests := []struct {
+		name         string
+		selected     []Skill
+		staged       []Skill
+		sameChecksum bool
+		invalidDir   bool
+		wantErr      string
+	}{
+		{
+			name: "empty selection",
+		},
+		{
+			name:     "update a single skill",
+			selected: []Skill{reviewCode},
+			staged:   []Skill{reviewCode},
+		},
+		{
+			name:     "update multiple skills",
+			selected: []Skill{reviewCode, writeADR},
+			staged:   []Skill{reviewCode, writeADR},
+		},
+		{
+			name:     "update skill category",
+			selected: []Skill{movedReviewCode},
+			staged:   []Skill{movedReviewCode},
+		},
+		{
+			name:         "different tree SHA with unchanged checksum",
+			selected:     []Skill{reviewCode},
+			staged:       []Skill{reviewCode},
+			sameChecksum: true,
+		},
+		{
+			name:     "ignore staged skills that are not selected",
+			selected: []Skill{reviewCode},
+			staged:   []Skill{reviewCode, writeADR},
+		},
+		{
+			name:     "skill is not installed",
+			selected: []Skill{unknown},
+			staged:   []Skill{unknown},
+			wantErr:  `skill "unknown" is not installed`,
+		},
+		{
+			name:     "missing staged skill",
+			selected: []Skill{reviewCode},
+			wantErr:  `calculating checksum for "review-code"`,
+		},
+		{
+			name:       "staged skill is a regular file",
+			selected:   []Skill{reviewCode},
+			invalidDir: true,
+			wantErr:    "expected a directory",
+		},
+		{
+			name:     "second skill is not installed",
+			selected: []Skill{reviewCode, unknown},
+			staged:   []Skill{reviewCode, unknown},
+			wantErr:  `skill "unknown" is not installed`,
+		},
+		{
+			name:     "second staged skill is missing",
+			selected: []Skill{reviewCode, writeADR},
+			staged:   []Skill{reviewCode},
+			wantErr:  `calculating checksum for "write-adr"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stage := newTestRoot(t)
+			lock := newLockFile()
+
+			lock.Skills[reviewCode.Name] = LockedSkill{
+				Category: "git",
+				TreeSHA:  "aaa",
+				Checksum: "old-review-checksum",
+			}
+
+			lock.Skills[writeADR.Name] = LockedSkill{
+				Category: "docs",
+				TreeSHA:  "ccc",
+				Checksum: "old-adr-checksum",
+			}
+
+			checksums := make(map[string]string)
+
+			for _, skill := range tt.staged {
+				createTestSkill(t, stage, skill.Name)
+
+				path := filepath.Join(skill.Name, "SKILL.md")
+				content := []byte("Updated " + skill.Name + "\n")
+
+				if err := stage.WriteFile(path, content, 0o600); err != nil {
+					t.Fatal(err)
+				}
+
+				checksum, err := skillChecksum(stage, skill.Name)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				checksums[skill.Name] = checksum
+			}
+
+			if tt.sameChecksum {
+				locked := lock.Skills[reviewCode.Name]
+				locked.Checksum = checksums[reviewCode.Name]
+				lock.Skills[reviewCode.Name] = locked
+			}
+
+			if tt.invalidDir {
+				err := stage.WriteFile(
+					reviewCode.Name,
+					[]byte("invalid directory"),
+					0o600,
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			before := maps.Clone(lock.Skills)
+			version := lock.Version
+
+			got, err := prepareUpdateLock(stage, tt.selected, lock)
+
+			if !maps.Equal(lock.Skills, before) {
+				t.Error("original lock entries were modified")
+			}
+
+			if lock.Version != version {
+				t.Error("original lock file version was modified")
+			}
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("expected error %q, got %v", tt.wantErr, err)
+				}
+
+				if got != nil {
+					t.Errorf("expected nil lock file, got %+v", got)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got == nil {
+				t.Fatal("expected a lock file")
+			}
+
+			if got == lock {
+				t.Error("expected a new lock file instance")
+			}
+
+			if got.Version != version {
+				t.Errorf("got version %d, want %d", got.Version, version)
+			}
+
+			want := maps.Clone(before)
+
+			for _, skill := range tt.selected {
+				want[skill.Name] = LockedSkill{
+					Category: skill.Category,
+					TreeSHA:  skill.TreeSHA,
+					Checksum: checksums[skill.Name],
+				}
+			}
+
+			if !maps.Equal(got.Skills, want) {
+				t.Errorf("got %+v, want %+v", got.Skills, want)
+			}
+
+			delete(got.Skills, reviewCode.Name)
+
+			if !maps.Equal(lock.Skills, before) {
+				t.Error("new and original lock files share the same map")
+			}
+		})
+	}
+}
+
+type applyUpdateFixture struct {
+	root  *os.Root
+	stage *os.Root
+	lock  *LockFile
+	next  *LockFile
+}
+
+func setupApplyUpdate(
+	t *testing.T,
+	results []UpdateResult,
+) *applyUpdateFixture {
+	t.Helper()
+
+	root := newTestRoot(t)
+	stage := newTestRoot(t)
+	lock := newLockFile()
+
+	original := testLockedSkill(t, newTestRoot(t))
+
+	for _, result := range results {
+		skill := result.Skill
+
+		locked := LockedSkill{
+			Category: skill.Category,
+			TreeSHA:  skill.TreeSHA,
+			Checksum: original.Checksum,
+		}
+
+		if result.Before.UpdateAvailable {
+			locked.TreeSHA = "old-" + skill.TreeSHA
+		}
+
+		lock.Skills[skill.Name] = locked
+
+		agentsPath := filepath.Join(agentsDir, skill.Name)
+		claudePath := filepath.Join(claudeDir, skill.Name)
+
+		setupInstallation(t, root, agentsPath, result.Before.Agents)
+		setupInstallation(t, root, claudePath, result.Before.Claude)
+
+		if result.Action != UpdateSkill {
+			continue
+		}
+
+		createTestSkill(t, stage, skill.Name)
+
+		path := filepath.Join(skill.Name, "SKILL.md")
+		content := []byte("Updated " + skill.Name + "\n")
+
+		if err := stage.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := saveLockFile(root, lock); err != nil {
+		t.Fatal(err)
+	}
+
+	pending := skillsToUpdate(results)
+
+	next, err := prepareUpdateLock(stage, pending, lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &applyUpdateFixture{
+		root:  root,
+		stage: stage,
+		lock:  lock,
+		next:  next,
+	}
+}
+
+func assertNoBackupDirs(t *testing.T, root *os.Root) {
+	t.Helper()
+
+	for _, dir := range []string{agentsDir, claudeDir} {
+		entries, err := fs.ReadDir(root.FS(), dir)
+
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), ".shoald-backup-") {
+				t.Errorf(
+					"unexpected backup directory %q in %q",
+					entry.Name(),
+					dir,
+				)
+			}
+		}
+	}
+}
+
+func TestApplyUpdate(t *testing.T) {
+	reviewCode := Skill{
+		Name:     "review-code",
+		Category: "git",
+		TreeSHA:  "bbb",
+	}
+
+	writeADR := Skill{
+		Name:     "write-adr",
+		Category: "docs",
+		TreeSHA:  "ddd",
+	}
+
+	updateAvailable := SkillState{
+		Agents:          Installed,
+		Claude:          Installed,
+		UpdateAvailable: true,
+	}
+
+	updateReview := UpdateResult{
+		Skill:  reviewCode,
+		Before: updateAvailable,
+		Action: UpdateSkill,
+	}
+
+	updateADR := UpdateResult{
+		Skill:  writeADR,
+		Before: updateAvailable,
+		Action: UpdateSkill,
+	}
+
+	tests := []struct {
+		name    string
+		results []UpdateResult
+	}{
+		{
+			name: "empty update plan",
+		},
+		{
+			name:    "update a single skill",
+			results: []UpdateResult{updateReview},
+		},
+		{
+			name:    "update multiple skills",
+			results: []UpdateResult{updateReview, updateADR},
+		},
+		{
+			name: "restore missing agents installation",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents:          Missing,
+						Claude:          Installed,
+						UpdateAvailable: true,
+					},
+					Action: UpdateSkill,
+				},
+			},
+		},
+		{
+			name: "restore missing Claude installation",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents:          Installed,
+						Claude:          Missing,
+						UpdateAvailable: true,
+					},
+					Action: UpdateSkill,
+				},
+			},
+		},
+		{
+			name: "restore both missing installations",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents:          Missing,
+						Claude:          Missing,
+						UpdateAvailable: true,
+					},
+					Action: UpdateSkill,
+				},
+			},
+		},
+		{
+			name: "already up to date",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents: Installed,
+						Claude: Installed,
+					},
+					Action: UpdateSkipCurrent,
+				},
+			},
+		},
+		{
+			name: "preserve modified installations",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents:          Modified,
+						Claude:          Installed,
+						UpdateAvailable: true,
+					},
+					Action: UpdateSkipModified,
+				},
+				updateADR,
+			},
+		},
+		{
+			name: "preserve skills removed upstream",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents: Installed,
+						Claude: Installed,
+					},
+					Action: UpdateSkipRemoved,
+				},
+				updateADR,
+			},
+		},
+		{
+			name: "preserve missing installations without updates",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents: Installed,
+						Claude: Missing,
+					},
+					Action: UpdateSkipMissing,
+				},
+				updateADR,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := setupApplyUpdate(t, tt.results)
+
+			createTestSkill(t, f.root, ".agents/skills/unrelated-skill")
+
+			before := readStage(t, f.root)
+			original := maps.Clone(f.lock.Skills)
+
+			err := applyUpdate(
+				t.Context(),
+				f.root,
+				f.stage,
+				tt.results,
+				f.lock,
+				f.next,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			assertNoBackupDirs(t, f.root)
+
+			if !maps.Equal(f.lock.Skills, original) {
+				t.Error("original lock file was modified")
+			}
+
+			wantFiles := maps.Clone(before)
+			staged := readStage(t, f.stage)
+
+			for _, result := range tt.results {
+				if result.Action != UpdateSkill {
+					continue
+				}
+
+				name := result.Skill.Name
+
+				for _, dir := range []string{agentsDir, claudeDir} {
+					prefix := dir + "/" + name + "/"
+
+					maps.DeleteFunc(wantFiles, func(path, _ string) bool {
+						return strings.HasPrefix(path, prefix)
+					})
+
+					for path, content := range staged {
+						if strings.HasPrefix(path, name+"/") {
+							wantFiles[dir+"/"+path] = content
+						}
+					}
+
+					path := filepath.Join(dir, name)
+
+					checksum, err := skillChecksum(f.root, path)
+					if err != nil {
+						t.Fatal(err)
+					}
+
+					want := f.next.Skills[name].Checksum
+
+					if checksum != want {
+						t.Errorf(
+							"checksum for %q: got %q, want %q",
+							path,
+							checksum,
+							want,
+						)
+					}
+				}
+			}
+
+			gotFiles := readStage(t, f.root)
+
+			delete(gotFiles, lockFilePath)
+			delete(wantFiles, lockFilePath)
+
+			if !maps.Equal(gotFiles, wantFiles) {
+				t.Errorf("got files %v, want %v", gotFiles, wantFiles)
+			}
+
+			saved, err := loadLockFile(f.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if saved.Version != f.next.Version {
+				t.Errorf(
+					"got version %d, want %d",
+					saved.Version,
+					f.next.Version,
+				)
+			}
+
+			if !maps.Equal(saved.Skills, f.next.Skills) {
+				t.Errorf("got lock %+v, want %+v", saved, f.next)
+			}
+		})
+	}
+}
+
+func TestApplyUpdateErrors(t *testing.T) {
+	reviewCode := Skill{
+		Name:     "review-code",
+		Category: "git",
+		TreeSHA:  "bbb",
+	}
+
+	writeADR := Skill{
+		Name:     "write-adr",
+		Category: "docs",
+		TreeSHA:  "ddd",
+	}
+
+	updateAvailable := SkillState{
+		Agents:          Installed,
+		Claude:          Installed,
+		UpdateAvailable: true,
+	}
+
+	updateReview := UpdateResult{
+		Skill:  reviewCode,
+		Before: updateAvailable,
+		Action: UpdateSkill,
+	}
+
+	updateADR := UpdateResult{
+		Skill:  writeADR,
+		Before: updateAvailable,
+		Action: UpdateSkill,
+	}
+
+	tests := []struct {
+		name    string
+		results []UpdateResult
+		change  func(*applyUpdateFixture) error
+		cancel  bool
+		wantErr string
+		wantIs  error
+	}{
+		{
+			name:    "canceled context",
+			results: []UpdateResult{updateReview},
+			cancel:  true,
+			wantIs:  context.Canceled,
+		},
+		{
+			name:    "missing original lock entry",
+			results: []UpdateResult{updateReview},
+			change: func(f *applyUpdateFixture) error {
+				delete(f.lock.Skills, reviewCode.Name)
+				return nil
+			},
+			wantErr: `skill "review-code" is not installed`,
+		},
+		{
+			name:    "missing updated lock entry",
+			results: []UpdateResult{updateReview},
+			change: func(f *applyUpdateFixture) error {
+				delete(f.next.Skills, reviewCode.Name)
+				return nil
+			},
+			wantErr: `missing updated lock entry for skill "review-code"`,
+		},
+		{
+			name:    "agents installation changed after planning",
+			results: []UpdateResult{updateReview},
+			change: func(f *applyUpdateFixture) error {
+				return f.root.WriteFile(
+					".agents/skills/review-code/SKILL.md",
+					[]byte("Local changes\n"),
+					0o600,
+				)
+			},
+			wantErr: "has been modified",
+		},
+		{
+			name:    "Claude installation changed after planning",
+			results: []UpdateResult{updateReview},
+			change: func(f *applyUpdateFixture) error {
+				return f.root.WriteFile(
+					".claude/skills/review-code/SKILL.md",
+					[]byte("Local changes\n"),
+					0o600,
+				)
+			},
+			wantErr: "has been modified",
+		},
+		{
+			name:    "installation removed after planning",
+			results: []UpdateResult{updateReview},
+			change: func(f *applyUpdateFixture) error {
+				return f.root.RemoveAll(".claude/skills/review-code")
+			},
+			wantErr: `backing up "review-code"`,
+			wantIs:  os.ErrNotExist,
+		},
+		{
+			name:    "missing staged skill",
+			results: []UpdateResult{updateReview},
+			change: func(f *applyUpdateFixture) error {
+				return f.stage.RemoveAll(reviewCode.Name)
+			},
+			wantErr: `updating "review-code"`,
+			wantIs:  os.ErrNotExist,
+		},
+		{
+			name: "missing destination created after planning",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents:          Installed,
+						Claude:          Missing,
+						UpdateAvailable: true,
+					},
+					Action: UpdateSkill,
+				},
+			},
+			change: func(f *applyUpdateFixture) error {
+				dir := filepath.Join(claudeDir, reviewCode.Name)
+
+				if err := f.root.MkdirAll(dir, 0o750); err != nil {
+					return err
+				}
+
+				return f.root.WriteFile(
+					filepath.Join(dir, "SKILL.md"),
+					[]byte("Unexpected local installation\n"),
+					0o600,
+				)
+			},
+			wantErr: `updating "review-code"`,
+			wantIs:  os.ErrExist,
+		},
+		{
+			name: "reject modified installation in update plan",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents:          Installed,
+						Claude:          Modified,
+						UpdateAvailable: true,
+					},
+					Action: UpdateSkill,
+				},
+			},
+			wantErr: `cannot update skill "review-code"`,
+		},
+		{
+			name: "reject unmanaged installation in update plan",
+			results: []UpdateResult{
+				{
+					Skill: reviewCode,
+					Before: SkillState{
+						Agents:          Unmanaged,
+						Claude:          Installed,
+						UpdateAvailable: true,
+					},
+					Action: UpdateSkill,
+				},
+			},
+			wantErr: `cannot update skill "review-code"`,
+		},
+		{
+			name:    "second skill backup fails",
+			results: []UpdateResult{updateReview, updateADR},
+			change: func(f *applyUpdateFixture) error {
+				return f.root.WriteFile(
+					".claude/skills/write-adr/SKILL.md",
+					[]byte("Local changes\n"),
+					0o600,
+				)
+			},
+			wantErr: "has been modified",
+		},
+		{
+			name:    "second skill copy fails",
+			results: []UpdateResult{updateReview, updateADR},
+			change: func(f *applyUpdateFixture) error {
+				return f.stage.RemoveAll(writeADR.Name)
+			},
+			wantErr: `updating "write-adr"`,
+			wantIs:  os.ErrNotExist,
+		},
+		{
+			name:    "lock file failure after multiple updates",
+			results: []UpdateResult{updateReview, updateADR},
+			change: func(f *applyUpdateFixture) error {
+				if err := f.root.Remove(lockFilePath); err != nil {
+					return err
+				}
+
+				return f.root.Mkdir(lockFilePath, 0o750)
+			},
+			wantErr: "replacing lock file",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := setupApplyUpdate(t, tt.results)
+
+			createTestSkill(t, f.root, ".agents/skills/unrelated-skill")
+
+			if tt.change != nil {
+				if err := tt.change(f); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			before := readStage(t, f.root)
+			original := maps.Clone(f.lock.Skills)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if tt.cancel {
+				cancel()
+			}
+
+			err := applyUpdate(
+				ctx,
+				f.root,
+				f.stage,
+				tt.results,
+				f.lock,
+				f.next,
+			)
+
+			if err == nil {
+				t.Fatal("expected an update error")
+			}
+
+			if tt.wantErr != "" && !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("expected error %q, got %v", tt.wantErr, err)
+			}
+
+			if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
+				t.Errorf("expected %v, got %v", tt.wantIs, err)
+			}
+
+			if !maps.Equal(f.lock.Skills, original) {
+				t.Error("original lock entries were modified")
+			}
+
+			after := readStage(t, f.root)
+
+			if !maps.Equal(before, after) {
+				t.Errorf(
+					"repository files changed after rollback: got %v, want %v",
+					after,
+					before,
+				)
+			}
+
+			assertNoBackupDirs(t, f.root)
 		})
 	}
 }

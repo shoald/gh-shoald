@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/api"
 
@@ -38,50 +37,7 @@ Examples:
 `
 
 func parseInstallArgs(args []string) (skills.Selection, error) {
-	fs := flag.NewFlagSet("skills install", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-
-	var selection skills.Selection
-
-	fs.BoolVar(
-		&selection.All,
-		"all",
-		false,
-		"install all available skills",
-	)
-
-	fs.Func("category", "install skills in a category", func(value string) error {
-		if selection.Category != "" {
-			return errors.New("specify --category only once")
-		}
-
-		if strings.TrimSpace(value) == "" || strings.HasPrefix(value, "-") {
-			return errors.New("specify a valid category")
-		}
-
-		selection.Category = value
-		return nil
-	})
-
-	if err := fs.Parse(args); err != nil {
-		return skills.Selection{}, err
-	}
-
-	if fs.NArg() > 1 {
-		return skills.Selection{}, errors.New(
-			"skills install accepts at most one skill name",
-		)
-	}
-
-	if fs.NArg() == 1 {
-		selection.Name = fs.Arg(0)
-	}
-
-	if err := selection.Validate(); err != nil {
-		return skills.Selection{}, err
-	}
-
-	return selection, nil
+	return parseSkillSelection("skills install", args)
 }
 
 func runSkillsInstall(args []string) error {

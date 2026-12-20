@@ -19,6 +19,7 @@ Usage:
 Commands:
   list      List available skills and their installation status
   install   Install skills in the current repository
+  update    Update installed skills in the current repository
   help      Show this help
 
 Examples:
@@ -26,6 +27,9 @@ Examples:
   gh shoald skills install write-commit-message
   gh shoald skills install --category git
   gh shoald skills install --all
+  gh shoald skills update write-commit-message
+  gh shoald skills update --category git
+  gh shoald skills update --all
 `
 
 func runSkills(args []string) error {
@@ -39,6 +43,8 @@ func runSkills(args []string) error {
 		return runSkillsList(args[1:])
 	case "install":
 		return runSkillsInstall(args[1:])
+	case "update":
+		return runSkillsUpdate(args[1:])
 	case "help", "h", "-h", "--help":
 		fmt.Print(skillsUsage)
 		return nil
