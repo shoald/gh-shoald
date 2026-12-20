@@ -20,6 +20,7 @@ Commands:
   list      List available skills and their installation status
   install   Install skills in the current repository
   update    Update installed skills in the current repository
+  remove    Remove installed skills from the current repository
   help      Show this help
 
 Examples:
@@ -30,6 +31,9 @@ Examples:
   gh shoald skills update write-commit-message
   gh shoald skills update --category git
   gh shoald skills update --all
+  gh shoald skills remove write-commit-message
+  gh shoald skills remove --category git
+  gh shoald skills remove --all
 `
 
 func runSkills(args []string) error {
@@ -45,6 +49,8 @@ func runSkills(args []string) error {
 		return runSkillsInstall(args[1:])
 	case "update":
 		return runSkillsUpdate(args[1:])
+	case "remove":
+		return runSkillsRemove(args[1:])
 	case "help", "h", "-h", "--help":
 		fmt.Print(skillsUsage)
 		return nil

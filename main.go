@@ -25,7 +25,8 @@ Examples:
   gh shoald new --template=web repo-name
   gh shoald skills list
   gh shoald skills install write-commit-message
-	gh shoald skills update --all
+  gh shoald skills update --all
+  gh shoald skills remove write-commit-message
 `
 
 func main() {
