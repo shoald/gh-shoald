@@ -65,3 +65,26 @@ func git(dir string, args ...string) error {
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
+
+func openRepoRoot() (*os.Root, error) {
+	cmd := exec.CommandContext(
+		context.Background(),
+		"git",
+		"rev-parse",
+		"--show-toplevel",
+	)
+
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("finding git repository root: %w", err)
+	}
+
+	dir := strings.TrimRight(string(output), "\r\n")
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("opening repository root: %w", err)
+	}
+
+	return root, nil
+}

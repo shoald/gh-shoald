@@ -15,13 +15,18 @@ Usage:
   gh shoald <command> [flags]
 
 Commands:
-  new [--template=base|go|web] <name>   Create a repo from a template (default: base)
-  help                              	Show this help
+  new [--template=base|go|web] <name>   Create a repo from a template
+  skills <command>                      Manage Shoald agent skills
+  help                                  Show this help
 
 Examples:
   gh shoald new repo-name
   gh shoald new --template=go repo-name
   gh shoald new --template=web repo-name
+  gh shoald skills list
+  gh shoald skills install write-commit-message
+  gh shoald skills update --all
+  gh shoald skills remove write-commit-message
 `
 
 func main() {
@@ -40,6 +45,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "new":
 		return runNew(args[1:])
+	case "skills":
+		return runSkills(args[1:])
 	case "help", "h", "-h", "--help":
 		fmt.Print(usage)
 		return nil

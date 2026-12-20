@@ -2,7 +2,10 @@ module github.com/shoald/gh-shoald
 
 go 1.27.5
 
-require github.com/cli/go-gh/v2 v2.17.1
+require (
+	github.com/cli/go-gh/v2 v2.17.1
+	golang.org/x/sys v0.51.0
+)
 
 require (
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
@@ -25,7 +28,6 @@ require (
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/telemetry v0.0.0-20261209163622-71384a4e5764 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
