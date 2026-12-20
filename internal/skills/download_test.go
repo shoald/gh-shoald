@@ -403,9 +403,13 @@ func TestExtractSkillsSizeLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	archiveSize, err := io.Copy(io.Discard, gz)
+	limited := io.LimitReader(gz, maxArchiveSize+1)
+	archiveSize, err := io.Copy(io.Discard, limited)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if archiveSize > maxArchiveSize {
+		t.Fatal("test archive exceeds the size limit")
 	}
 
 	if err := gz.Close(); err != nil {

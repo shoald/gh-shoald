@@ -105,7 +105,10 @@ func printSkills(out io.Writer, entries []skills.ListEntry) error {
 
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 
-	fmt.Fprintln(w, "CATEGORY\tSKILL\t.AGENTS\t.CLAUDE\tUPDATE")
+	const header = "CATEGORY\tSKILL\t.AGENTS\t.CLAUDE\tUPDATE"
+	if _, err := fmt.Fprintln(w, header); err != nil {
+		return err
+	}
 
 	for _, entry := range entries {
 		update := "-"
@@ -117,7 +120,7 @@ func printSkills(out io.Writer, entries []skills.ListEntry) error {
 			update = "available"
 		}
 
-		fmt.Fprintf(
+		if _, err := fmt.Fprintf(
 			w,
 			"%s\t%s\t%s\t%s\t%s\n",
 			entry.Skill.Category,
@@ -125,7 +128,9 @@ func printSkills(out io.Writer, entries []skills.ListEntry) error {
 			entry.State.Agents,
 			entry.State.Claude,
 			update,
-		)
+		); err != nil {
+			return err
+		}
 	}
 
 	return w.Flush()
