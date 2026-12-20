@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -89,7 +90,7 @@ func copyDirectory(src, dst *os.Root) error {
 	)
 }
 
-func copySkill(stage, target *os.Root, name string) (err error) {
+func copySkill(stage, target *os.Root, name string) error {
 	if !filepath.IsLocal(name) ||
 		filepath.Base(name) != name ||
 		name == "." {
@@ -111,33 +112,45 @@ func copySkill(stage, target *os.Root, name string) (err error) {
 	}
 	defer src.Close()
 
-	if err := target.Mkdir(name, 0o750); err != nil {
-		return fmt.Errorf("creating skill directory %q: %w", name, err)
+	return publishSkill(target, name, func(dst *os.Root) error {
+		return copyDirectory(src, dst)
+	})
+}
+
+func publishSkill(
+	target *os.Root,
+	name string,
+	fill func(*os.Root) error,
+) (err error) {
+	tmp := ".shoald-copy-" + rand.Text()
+	if err := target.Mkdir(tmp, 0o750); err != nil {
+		return fmt.Errorf("creating temporary skill directory: %w", err)
 	}
 
+	published := false
 	defer func() {
-		if err == nil {
+		if published {
 			return
 		}
-
-		if removeErr := target.RemoveAll(name); removeErr != nil {
+		if removeErr := target.RemoveAll(tmp); removeErr != nil {
 			err = errors.Join(err, fmt.Errorf(
-				"removing incomplete skill %q: %w",
-				name,
-				removeErr,
+				"removing temporary skill directory %q: %w", tmp, removeErr,
 			))
 		}
 	}()
 
-	dst, err := target.OpenRoot(name)
+	dst, err := target.OpenRoot(tmp)
 	if err != nil {
-		return fmt.Errorf("opening skill directory %q: %w", name, err)
+		return fmt.Errorf("opening temporary skill directory: %w", err)
 	}
-	defer dst.Close()
-
-	if err := copyDirectory(src, dst); err != nil {
+	copyErr := fill(dst)
+	if err := errors.Join(copyErr, dst.Close()); err != nil {
 		return fmt.Errorf("copying skill %q: %w", name, err)
 	}
 
+	if err := publishDirectory(target, tmp, name); err != nil {
+		return fmt.Errorf("creating skill directory %q: %w", name, err)
+	}
+	published = true
 	return nil
 }

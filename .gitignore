@@ -21,3 +21,5 @@ Thumbs.db
 /.shoald/skills.lock.json.tmp-*
 /.agents/skills/.shoald-backup-*/
 /.claude/skills/.shoald-backup-*/
+/.agents/skills/.shoald-copy-*/
+/.claude/skills/.shoald-copy-*/
