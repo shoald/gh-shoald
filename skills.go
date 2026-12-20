@@ -14,14 +14,18 @@ import (
 const skillsUsage = `Manage Shoald agent skills.
 
 Usage:
-  gh shoald skills <command>
+  gh shoald skills <command> [flags]
 
 Commands:
-  list    List available skills and their installation status
-  help    Show this help
+  list      List available skills and their installation status
+  install   Install skills in the current repository
+  help      Show this help
 
 Examples:
   gh shoald skills list
+  gh shoald skills install write-commit-message
+  gh shoald skills install --category git
+  gh shoald skills install --all
 `
 
 func runSkills(args []string) error {
@@ -33,6 +37,8 @@ func runSkills(args []string) error {
 	switch args[0] {
 	case "list":
 		return runSkillsList(args[1:])
+	case "install":
+		return runSkillsInstall(args[1:])
 	case "help", "h", "-h", "--help":
 		fmt.Print(skillsUsage)
 		return nil
