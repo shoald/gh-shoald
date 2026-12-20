@@ -190,7 +190,7 @@ func applyInstall(
 	}
 	defer claude.Close()
 
-	return withInstallTransaction(func(tx *installTransaction) error {
+	return withSkillTransaction(func(tx *skillTransaction) error {
 		for _, result := range results {
 			if err := ctx.Err(); err != nil {
 				return err

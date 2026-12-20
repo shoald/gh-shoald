@@ -13,11 +13,26 @@ type installedCopy struct {
 	checksum string
 }
 
-type installTransaction struct {
+type skillTransaction struct {
 	created []installedCopy
+	backups []*skillBackup
 }
 
-func (tx *installTransaction) copy(
+func (tx *skillTransaction) backup(
+	target *os.Root,
+	name, checksum string,
+) error {
+	backup, err := backupSkill(target, name, checksum)
+	if err != nil {
+		return err
+	}
+
+	tx.backups = append(tx.backups, backup)
+
+	return nil
+}
+
+func (tx *skillTransaction) copy(
 	stage, target *os.Root,
 	name, checksum string,
 ) error {
@@ -59,12 +74,10 @@ func (c installedCopy) remove() error {
 	return nil
 }
 
-func (tx *installTransaction) rollback() error {
+func (tx *skillTransaction) rollback() error {
 	var errs []error
 
-	for i := range slices.Backward(tx.created) {
-		c := tx.created[i]
-
+	for _, c := range slices.Backward(tx.created) {
 		if err := c.remove(); err != nil {
 			errs = append(errs, fmt.Errorf(
 				"rolling back skill %q in %q: %w",
@@ -75,18 +88,57 @@ func (tx *installTransaction) rollback() error {
 		}
 	}
 
+	for _, b := range slices.Backward(tx.backups) {
+		if err := b.restore(); err != nil {
+			errs = append(errs, fmt.Errorf(
+				"restoring backup for skill %q in %q: %w",
+				b.name,
+				b.target.Name(),
+				err,
+			))
+		}
+	}
+
 	tx.created = nil
+	tx.backups = nil
 
 	return errors.Join(errs...)
 }
 
-func withInstallTransaction(
-	fn func(tx *installTransaction) error,
+func (tx *skillTransaction) cleanup() error {
+	var errs []error
+
+	for _, b := range tx.backups {
+		if err := b.discard(); err != nil {
+			errs = append(errs, fmt.Errorf(
+				"discarding backup for skill %q in %q: %w",
+				b.name,
+				b.target.Name(),
+				err,
+			))
+		}
+	}
+
+	tx.created = nil
+	tx.backups = nil
+
+	return errors.Join(errs...)
+}
+
+func withSkillTransaction(
+	fn func(tx *skillTransaction) error,
 ) error {
-	tx := &installTransaction{}
+	tx := &skillTransaction{}
 
 	if err := fn(tx); err != nil {
 		return errors.Join(err, tx.rollback())
+	}
+
+	if err := tx.cleanup(); err != nil {
+		return fmt.Errorf(
+			"changes were applied, but backup cleanup failed: %w",
+			err,
+		)
 	}
 
 	return nil
